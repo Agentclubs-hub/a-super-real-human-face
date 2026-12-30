@@ -1,0 +1,10 @@
+{
+  "name": "a-super-real-human-face",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "node tools/test-head.mjs",
+    "clay": "node tools/render-clay.mjs docs/images/clay.png"
+  }
+}

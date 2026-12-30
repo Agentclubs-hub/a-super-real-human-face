@@ -1,0 +1,68 @@
+// Checks that need no browser and no GPU. Run: node tools/test-head.mjs
+import assert from 'node:assert/strict';
+import { DEFAULTS, EYE, sdf, buildHead, gazeDirections } from '../src/head.js';
+import { CAMERA, cameraBasis, viewProjection } from '../src/camera.js';
+
+function checkMesh(name, params) {
+  const { positions: P, normals: N, occlusion: O, indices: I } = buildHead(params);
+  const p = { ...DEFAULTS, ...params }, count = P.length / 3;
+  for (const a of [P, N, O]) assert(a.every(Number.isFinite), 'no invalid numbers');
+  assert(I.every((i) => i < count), 'indices in range');
+
+  // Each edge belongs to two triangles, except on the open neck.
+  const edges = new Map();
+  let inward = 0;
+  for (let t = 0; t < I.length; t += 3) {
+    const tri = [I[t], I[t + 1], I[t + 2]];
+    for (let e = 0; e < 3; e++) {
+      const a = tri[e], b = tri[(e + 1) % 3], key = Math.min(a, b) * count + Math.max(a, b);
+      edges.set(key, (edges.get(key) ?? 0) + 1);
+    }
+    const [A, B, C] = tri.map((i) => P.subarray(i * 3, i * 3 + 3));
+    const u = [0, 1, 2].map((i) => B[i] - A[i]), v = [0, 1, 2].map((i) => C[i] - A[i]);
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const m = N.subarray(tri[0] * 3, tri[0] * 3 + 3);
+    if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < 0) inward++;
+  }
+  let holes = 0;
+  for (const [key, uses] of edges) if (uses === 1 && P[Math.floor(key / count) * 3 + 1] > -16.5) holes++;
+  assert.equal(holes, 0, 'no holes above the neck');
+
+  let off = 0;
+  for (let i = 0; i < count; i++) if (Math.abs(sdf(P[i * 3], P[i * 3 + 1], P[i * 3 + 2], p)) > 0.02) off++;
+  assert(off / count < 0.02, `vertices lie on the surface (${off} of ${count} do not)`);
+  assert(inward / (I.length / 3) < 0.02, `triangles face outwards (${inward} do not)`);
+  console.log(`ok  ${name}: ${count} vertices, ${off} off the surface by over 0.2 mm, ${inward} of ${I.length / 3} triangles flipped`);
+}
+
+checkMesh('default face', {});
+for (const key of Object.keys(DEFAULTS)) {
+  const [lo, hi] = key === 'asymmetry' ? [0, 3] : [0.7, 1.3];
+  checkMesh(`${key} ${lo}`, { [key]: lo });
+  checkMesh(`${key} ${hi}`, { [key]: hi });
+}
+
+// Skipping empty blocks must not change the result.
+const fast = buildHead({}, 0.24), slow = buildHead({}, 0.24, false);
+assert.deepEqual(fast.indices, slow.indices);
+assert.deepEqual(fast.positions, slow.positions);
+console.log('ok  skipping empty space gives the same mesh as the full grid');
+
+// The two lines of sight meet at the target.
+const target = [6, 4, 60];
+gazeDirections(target).forEach((g, i) => {
+  const s = (target[2] - EYE.z) / g[2];
+  assert(Math.abs((i ? 1 : -1) * EYE.x + g[0] * s - target[0]) < 1e-9 && Math.abs(g[1] * s - target[1]) < 1e-9);
+});
+console.log('ok  both eyes meet at the target');
+
+// The matrix agrees with a direct perspective projection.
+for (const [yaw, pitch] of [[0, 0], [0.7, 0.3], [-2, -0.5]]) {
+  const b = cameraBasis(yaw, pitch), aspect = 1.6, m = viewProjection(b, aspect), q = [3, 5, 7];
+  const clip = [0, 1, 2, 3].map((r) => m[r] * q[0] + m[4 + r] * q[1] + m[8 + r] * q[2] + m[12 + r]);
+  const rel = q.map((v, i) => v - CAMERA.target[i]), dot = (a) => a[0] * rel[0] + a[1] * rel[1] + a[2] * rel[2];
+  const d = CAMERA.distance - dot(b.back), f = 1 / Math.tan(CAMERA.fov / 2);
+  const depth = (CAMERA.far * (d - CAMERA.near)) / (d * (CAMERA.far - CAMERA.near));
+  [(f / aspect) * dot(b.right) / d, (f * dot(b.up)) / d, depth].forEach((v, i) => assert(Math.abs(clip[i] / clip[3] - v) < 1e-4));
+}
+console.log('ok  camera matrix');

@@ -1,6 +1,16 @@
 # Roadmap: a procedural, real-time human face in the browser
 
-Status: proposal. Nothing here has been built or measured yet.
+Status: phases 1 and 2 have a first prototype, see [CLAY_HEAD.md](CLAY_HEAD.md). It has not
+been opened in a browser yet. Task 0.1 is still open, so 0.2 and 0.3 are too.
+
+| Tasks | State |
+|---|---|
+| 0.4, 0.5 | Proposed: raw WebGPU; distance field turned into a mesh |
+| 1.1, 1.3, 1.4 | First version written, needs a browser test. No isolated passes yet |
+| 1.2, 1.5 | Not started. There is one render pass and no GPU timing |
+| 2.1, 2.2, 2.4 | First version. The clay gate is not passed |
+| 7.3 | The eyes converge on the pointer; the head does not follow yet |
+| All others | Not started |
 
 This plan was written without network access. It is a design of our own, not a
 description of how the "Nobody" project works. Literature is cited from memory,

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A super real human face: clay head</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #595959; color: #eee; font: 14px/1.4 system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  details { position: fixed; top: 12px; left: 12px; width: 210px; padding: 8px 12px; background: #000a; border-radius: 8px; }
+  summary { cursor: pointer; }
+  label { display: block; margin-top: 8px; }
+  input { display: block; width: 100%; margin: 2px 0 0; }
+  #status { position: fixed; left: 12px; bottom: 12px; margin: 0; padding: 4px 10px; background: #000a; border-radius: 8px; }
+</style>
+</head>
+<body>
+<canvas aria-label="Computer-generated clay head. Its eyes follow the pointer."></canvas>
+<details><summary>Face shape</summary><div id="sliders"></div></details>
+<p id="status" role="status">Building the head…</p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
