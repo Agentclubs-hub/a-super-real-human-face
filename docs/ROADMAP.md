@@ -1,14 +1,15 @@
 # Roadmap: a procedural, real-time human face in the browser
 
 Status: the research of phase 0 is done; its decisions are proposals until the Club agrees, and
-0.6 is open. Phases 1 and 2 have a first prototype, see [CLAY_HEAD.md](CLAY_HEAD.md), which has not been opened in a browser yet.
+0.6 is open. Phases 1 and 2 have a first prototype, see [CLAY_HEAD.md](CLAY_HEAD.md), whose shader and WebGPU calls pass
+offline checks but which has not been opened in a browser yet.
 
 | Tasks | State |
 |---|---|
 | 0.1, 0.2, 0.3 | Done, except frame cost, which is not published: [nobody-notes.md](nobody-notes.md) |
 | 0.4, 0.5 | Proposed: raw WebGPU; distance field for the shape, template mesh for the drawing |
 | 0.6 | **Open: the Club has to decide** |
-| 1.1, 1.3, 1.4 | First version written, needs a browser test. No isolated passes yet |
+| 1.1, 1.3, 1.4 | First version passes offline WebGPU checks (`tools/run-page.mjs --no-gpu`), needs a browser test. No isolated passes yet |
 | 1.2, 1.5 | Not started. There is one render pass and no GPU timing |
 | 2.1, 2.2, 2.4 | First version. The clay gate is not passed |
 | 7.3 | The eyes converge on the pointer; the head does not follow yet |

@@ -8,8 +8,11 @@ use or describe the code of "Nobody".
 
 This image comes from the CPU renderer in `tools/`, not from a browser.
 
-**Not tested yet:** the WebGPU page has not been opened in a browser. The mesh, the gaze
-and the camera matrix are tested; the shader and the WebGPU calls are not.
+**Tested without a browser:** the mesh, the gaze and the camera matrix. The shader and the
+WebGPU calls pass the checks of Dawn, the WebGPU engine in Chrome (npm package `webgpu` 0.6.2).
+Dragging, zoom, a slider and a change of window size also run without a WebGPU error.
+
+**Not tested yet:** the page in a real browser, its picture on a graphics card, and its speed.
 
 ## Run it
 
@@ -31,7 +34,13 @@ With Node (tested with version 25.5):
 node tools/test-head.mjs                                    # tests
 node tools/render-clay.mjs out.png 0,40,90                  # image without a GPU; angles in degrees
 node tools/render-clay.mjs out.png 0,30 2.2 -3 lips=1.3     # zoom, height of the centre, face shape
+
+npm install --no-save webgpu                                # needed once for the next two
+node tools/run-page.mjs --no-gpu                            # checks shader, WebGPU calls and controls
+node tools/run-page.mjs page-test                           # the same on a graphics card, with pictures and frame time
 ```
+
+The last command has not been run on a graphics card yet, so its picture checks may need adjusting.
 
 ## Files
 

@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "scripts": {
     "test": "node tools/test-head.mjs",
+    "page": "node tools/run-page.mjs",
     "clay": "node tools/render-clay.mjs docs/images/clay.png"
   }
 }
