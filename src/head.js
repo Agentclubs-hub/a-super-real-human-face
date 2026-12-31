@@ -8,9 +8,9 @@ export const DEFAULTS = {
 };
 
 export const EYE = { x: 3.15, y: 0, z: 6.15, r: 1.22 };
-const BOUNDS = { min: [-9.6, -17, -11.6], max: [9.6, 12.6, 11.8] };
+const BOUNDS = { min: [-11, -17, -11.6], max: [11, 12.6, 11.8] };
 
-const { sqrt, abs, min, max, sin } = Math;
+const { sqrt, abs, min, max, sin, exp } = Math;
 const len = (x, y, z) => sqrt(x * x + y * y + z * z);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -42,6 +42,57 @@ function cap(x, y, z, ax, ay, az, bx, by, bz, ra, rb) {
   return len(x - ax - dx * t, y - ay - dy * t, z - az - dz * t) - ra - (rb - ra) * t;
 }
 
+// Smooth curve through points [a, b, c, radius], stored as short straight pieces.
+function curve(points, steps = 4) {
+  const out = [], at = (i) => points[clamp(i, 0, points.length - 1)];
+  for (let i = 0; i < points.length - 1; i++) for (let k = 0; k < steps; k++) {
+    const t = k / steps;
+    out.push(at(i).map((_, c) => {
+      const [a, b, e, f] = [at(i - 1)[c], at(i)[c], at(i + 1)[c], at(i + 2)[c]];
+      return b + 0.5 * t * (e - a + t * (2 * a - 5 * b + 4 * e - f + t * (3 * (b - e) + f - a)));
+    }));
+  }
+  out.push(at(points.length - 1));
+  return out;
+}
+function tube(x, y, z, c) {
+  let best = 1e9;
+  for (let i = 1; i < c.length; i++) {
+    const a = c[i - 1], b = c[i];
+    best = min(best, cap(x, y, z, a[0], a[1], a[2], b[0], b[1], b[2], a[3], b[3]));
+  }
+  return best;
+}
+
+// Ridges of the ear as [outwards, up, forwards, radius], in the plane of the ear
+const HELIX = curve([[0.02, 0.0, 0.3, 0.12], [0.16, 0.5, 0.95, 0.2], [0.3, 1.5, 1.25, 0.24], [0.4, 2.45, 0.85, 0.25],
+  [0.42, 2.95, -0.1, 0.25], [0.4, 2.65, -1.1, 0.25], [0.36, 1.7, -1.7, 0.24], [0.3, 0.5, -1.75, 0.22],
+  [0.22, -0.7, -1.4, 0.2], [0.12, -1.7, -0.85, 0.2]]);
+const ANTIHELIX = curve([[0.1, 2.15, -0.1, 0.16], [0.2, 1.3, -0.65, 0.24], [0.26, 0.3, -0.88, 0.27],
+  [0.24, -0.7, -0.62, 0.26], [0.2, -1.3, -0.05, 0.24]]);
+const ANTIHELIX_FRONT = curve([[0.0, 1.5, 0.7, 0.12], [0.1, 1.45, 0.1, 0.17], [0.2, 1.1, -0.65, 0.22]]);
+
+function ear(x, y, z) {
+  const qy = y + 1.3, qz = z + 1.6;
+  const u = qy * 0.97 - qz * 0.24, v = qz * 0.97 + qy * 0.24;
+  const out = x - 6.95 + v * 0.42; // the back edge stands away from the head
+  const far = len(out, max(abs(u) - 1.6, 0), v) - 2.4;
+  if (far > 2.5) return far; // never more than the true distance
+  let e = ell(out, u, v, -0.05, 0.4, -0.25, 0.3, 2.75, 1.6);
+  e = su(e, ell(out, u, v, -0.05, -2.2, 0.02, 0.24, 0.8, 0.75), 0.6); // lobe
+  e = su(e, ell(out, u, v, -0.75, -0.2, 0.15, 0.8, 1.15, 1.0), 0.3); // behind the bowl
+  e = su(e, tube(out, u, v, HELIX), 0.3);
+  e = su(e, min(tube(out, u, v, ANTIHELIX), tube(out, u, v, ANTIHELIX_FRONT)), 0.3);
+  e = ss(e, ell(out, u, v, 0.45, -0.35, 0.22, 0.75, 0.72, 0.6), 0.25); // bowl
+  return su(e, ell(out, u, v, 0.12, -0.6, 1.0, 0.3, 0.5, 0.36), 0.25); // tragus
+}
+
+const bell = (v, c, w) => exp(-(((v - c) / w) ** 2));
+// Height above the line where the lips meet; ax is 0 in the middle and 1 at the corner
+const aboveLips = (x, y, ax) => y + 6.72 + 0.07 * bell(x, 0, 0.5) - 0.05 * bell(x, 1.15, 0.6) + 0.06 * ax ** 4;
+// Nostril: a short tube that leans inwards and back as it goes up
+const nostril = (x, y, z, nw, ty) => cap(x, y, z, 0.66 * nw, ty - 1.4, 8.05, 0.48 * nw, ty - 0.3, 8.4, 0.28, 0.2);
+
 export function sdf(px, y, z, p = DEFAULTS) {
   // Slight left/right difference, fading out towards the back of the head.
   // The square root is abs() with a rounded corner, so there is no crease down the middle.
@@ -52,37 +103,50 @@ export function sdf(px, y, z, p = DEFAULTS) {
   // Large masses
   let d = ell(x, y, z, 0, 3.3, -1.3, 7.3, 8.3, 9.4);
   d = su(d, ell(x, y, z, 0, 3.6, 1.6, 6.3, 5.6, 6.5), 2);
-  d = su(d, ell(x, y, z, 0, -3.0, 1.6, 6.1 * w, 6.4, 6.3), 2.5);
-  d = su(d, cap(x, y, z, 5.0 * j, -5.6, -0.4, 1.5 * j, -9.9, 5.6, 1.3, 1.25), 3);
+  d = su(d, ell(x, y, z, 0, -3.0, 1.6, 5.95 * w, 6.4, 6.3), 2.5);
+  d = su(d, cap(x, y, z, 4.75 * j, -5.6, -0.4, 1.5 * j, -9.9, 5.6, 1.3, 1.25), 3);
   d = su(d, ell(x, y, z, 0, -7.2, 3.6, 3.9 * j, 3.4, 4.3), 2.2);
   d = su(d, ell(x, y, z, 0, -9.9, 6.3, 1.9 * j, 1.35 * p.chin, 1.55 * p.chin), 1.6);
   d = su(d, ell(x, y, z, 3.6 * w, -5.2, 3.6, 2.2, 2.4, 2.9), 2.4);
   d = su(d, ell(x, y, z, 4.3 * w, -2.5, 4.5, 1.7, 1.3 * p.cheek, 1.9 * p.cheek), 2.8);
-  d = su(d, cap(x, y, z, 0, -7, -3.2, 0, -19, -4.8, 4.8, 5.4), 2.2);
+  d = su(d, cap(x, y, z, 0, -7, -3.2, 0, -19, -4.8, 4.5, 5.0), 2.2);
+  if (y < -1) {
+    d = su(d, cap(x, y, z, 4.9, -4.8, -3.0, 0.9, -18.4, 0.5, 0.6, 0.7), 1.6); // sternomastoid
+    d = su(d, cap(x, y, z, 1.3, -5.5, -6.3, 8.4, -20, -5.0, 1.2, 2.2), 2.6); // trapezius
+    d = su(d, ell(x, y, z, 0, -13.2, 0.45, 0.65, 1.1, 0.7), 1.4); // larynx
+  }
 
   // Brow and eye socket
-  d = su(d, cap(x, y, z, 1.2, 1.7, 7.0, 4.9, 1.9, 5.0, 0.62 * p.brow, 0.5 * p.brow), 2);
+  d = su(d, cap(x, y, z, 1.2, 1.55, 7.0, 4.7, 1.2, 3.4, 0.62 * p.brow, 0.15 * p.brow), 2.2);
   d = ss(d, ell(x, y, z, 3.1, -0.1, 8.0, 1.9, 1.15, 1.6), 1.3);
 
-  // Nose
+  // Nose: bridge, ball, wings with a crease behind them, nostrils
   const nw = p.noseWidth, ty = -3.35 * p.noseLength;
-  d = su(d, cap(x, y, z, 0, 0.9, 7.0, 0, ty, 8.85, 0.65, 0.8), 1.6);
-  d = su(d, ell(x, y, z, 0, ty - 0.1, 9.2, 0.85 * nw, 0.72, 0.85), 0.9);
-  d = su(d, ell(x, y, z, 1.12 * nw, ty - 0.5, 8.2, 0.6, 0.6, 0.95), 0.8);
-  d = ss(d, ell(x, y, z, 0.58 * nw, ty - 0.95, 8.75, 0.27, 0.45, 0.5), 0.3);
-
-  // Mouth: a soft muzzle, the groove above the lip, two lips and the line between them
-  d = su(d, ell(x, y, z, 0, -6.4, 6.0, 2.7, 2.0, 2.05), 1.6);
-  const l = p.lips, zb = z + 0.12 * x * x; // lips curve back around the teeth
-  d = su(d, cap(x, y, zb, 0.45, -6.2, 8.12, 2.4, -6.68, 7.95, 0.52 * l, 0.1), 0.25);
-  d = su(d, cap(x, y, zb, 0, -7.28, 7.98, 1.9, -6.95, 7.85, 0.62 * l, 0.16), 0.25);
+  d = su(d, cap(x, y, z, 0, 0.9, 7.0, 0, ty, 8.75, 0.62, 0.72), 1.7);
+  d = su(d, ell(x, y, z, 0, ty - 0.1, 9.15, 0.82 * nw, 0.72, 0.85), 0.9);
+  d = su(d, ell(x, y, z, 1.08 * nw, ty - 0.5, 8.1, 0.55, 0.62, 0.95), 0.65);
+  d = su(d, cap(x, y, z, 0, ty - 0.75, 9.1, 0, ty - 1.05, 7.9, 0.24, 0.3), 0.35); // wall between the nostrils
   if (z > 5) {
-    const gap = (y + 6.7 - 0.06 * sin(x * 2.2)) / 0.13;
-    d += 0.3 * Math.exp(-gap * gap) * smooth(2.75, 2.1, x);
-    const px2 = x / 0.3;
-    d += 0.13 * Math.exp(-px2 * px2) * smooth(ty - 1.2, ty - 1.7, y) * smooth(-6.2, -5.7, y);
-    const fold = (y + 8.35) / 0.45, fx = x / 1.7;
-    d += 0.22 * Math.exp(-fold * fold - fx * fx); // hollow under the lower lip
+    d = ss(d, nostril(x, y, z, nw, ty), 0.2);
+    const wy = (y - ty + 0.4) / 0.6, wx = (x - (1.72 - 0.3 * wy * wy) * nw) / 0.24;
+    d += 0.06 * exp(-wx * wx - wy * wy); // crease behind the wing
+  }
+
+  // Mouth: a soft muzzle, then the lips as a relief on it. t runs from the parting line (0) to the
+  // edge of the red (1), so size, outline and fullness are separate numbers.
+  d = su(d, ell(x, y, z, 0, -6.4, 6.0, 2.75, 2.1, 2.1), 1.7);
+  if (z > 4 && y > -10 && y < -4) {
+    const front = smooth(4, 6, z), l = p.lips, ax = min(x / 2.6, 1), taper = 1 - ax * ax, wide = sqrt(taper + 0.02) - 0.14;
+    const g = bell, v = aboveLips(x, y, ax);
+    const hu = 0.12 + l * (0.56 * wide + 0.1 * g(x, 0.55, 0.32) - 0.05 * g(x, 0, 0.25));
+    const hl = 0.12 + l * (0.94 * wide - 0.12 * g(x, 0, 0.6));
+    const t = v > 0 ? v / hu : -v / hl, full = smooth(0, 0.6, taper);
+    const roll = smooth(0, 0.55, t) * (1 - smooth(0.4, 1.3, t));
+    d -= front * full * l * roll * (v > 0 ? 0.24 : 0.34);
+    d += front * 0.09 * g(v, 0, 0.15) * smooth(0, 0.35, taper); // parting line
+    d += front * 0.1 * g(x, 2.72, 0.32) * g(y, -6.8, 0.36); // corner
+    d += front * 0.1 * g(x, 0, 0.32) * smooth(ty - 1.1, ty - 1.6, y) * smooth(-6.25, -5.8, y); // groove above
+    d += front * 0.2 * g(y, -8.3, 0.5) * g(x, 0, 1.8); // hollow below
   }
 
   // Eyelids: a dome over the eyeball with an almond-shaped opening. The eyeball is a separate
@@ -90,28 +154,18 @@ export function sdf(px, y, z, p = DEFAULTS) {
   const ex = x - EYE.x, ey = y - EYE.y, ez = z - EYE.z, er = len(ex, ey, ez);
   if (er < 4) {
     // Opening = overlap of two circles, extruded forwards. Outer corner slightly higher.
-    const ly = ey - 0.07 * ex, hw = 1.42, up = 0.47 * p.eyeOpen, lo = 0.42 * p.eyeOpen;
+    const ly = ey - 0.07 * ex, hw = 1.34, up = 0.47 * p.eyeOpen, lo = 0.42 * p.eyeOpen;
     const ru = (hw * hw + up * up) / (2 * up), rl = (hw * hw + lo * lo) / (2 * lo);
     d = su(d, max(er - EYE.r - 0.2, -(ez + 0.2)), 0.5);
-    const c = (ly - 0.95 + 0.17 * ex * ex) / 0.14; // fold of the upper lid
-    d += 0.13 * Math.exp(-c * c) * clamp(1.9 - abs(ex), 0, 1) * clamp(ez, 0, 1);
-    const open = max(len(ex, ly - up + ru, 0) - ru, len(ex, ly + lo - rl, 0) - rl, 0.1 - ez);
-    d = ss(d, open, 0.16);
+    const c = (ly - 0.88 + 0.17 * ex * ex) / 0.22; // fold of the upper lid
+    d += 0.1 * Math.exp(-c * c) * clamp(1.9 - abs(ex), 0, 1) * clamp(ez, 0, 1);
+    const open = max(len(ex, ly - up + ru, 0) - ru, len(ex, ly + lo - rl, 0) - rl, 0.38 - ez); // the floor at 0.38 closes the corners beside the ball
+    d = ss(d, open, 0.14);
+    d = su(d, ell(ex, ly, ez, -1.24, -0.03, 0.42, 0.2, 0.14, 0.17), 0.1); // pink corner
   }
 
-  // Ear: a tilted disc with a raised rim, a bowl and a lobe
-  if (x > 4.5) {
-    const qy = y + 1.3, qz = z + 1.6;
-    const u = qy * 0.97 - qz * 0.24, v = qz * 0.97 + qy * 0.24;
-    const out = x - 7.0 + v * 0.42; // the back edge stands away from the head
-    let e = ell(out, u, v, 0, 0.3, 0, 0.55, 3.0, 1.75);
-    e = ss(e, ell(out, u, v, 0.6, 0.65, 0.05, 0.5, 2.25, 1.15), 0.25);
-    e = su(e, ell(out, u, v, 0.12, 0.7, 0.1, 0.32, 1.45, 0.5), 0.35);
-    e = ss(e, ell(out, u, v, 0.3, -0.45, 0.5, 0.6, 0.75, 0.55), 0.25);
-    e = su(e, ell(out, u, v, 0, -2.35, 0.35, 0.36, 0.75, 0.7), 0.5);
-    d = su(d, e, 0.6);
-  }
-  return d;
+  if (x > 4) d = su(d, ear(x, y, z), 0.45);
+  return y < -14 ? ss(d, y + 16.3, 0.4) : d; // flat cut below the neck
 }
 
 // Ambient occlusion: how much closer the surface is than it would be over open ground.
@@ -122,7 +176,17 @@ export function occlusion(x, y, z, nx, ny, nz, p = DEFAULTS) {
     o += weight * clamp((h - sdf(x + nx * h, y + ny * h, z + nz * h, p)) / h, 0, 1);
     weight *= 0.75;
   }
-  return clamp(1 - o, 0, 1);
+  // The parting line and the nostrils are finer than these probes, so they are darkened directly.
+  let dark = 0;
+  if (z > 6 && y < -2 && y > -8) {
+    const sx = x + p.asymmetry * 0.12 * sin(y * 0.33), a = sqrt(sx * sx + 0.03), ax = min(a / 2.6, 1);
+    dark = 0.95 * bell(aboveLips(a, y, ax), 0, 0.075) * smooth(0, 0.25, 1 - ax * ax);
+    dark = max(dark, 0.95 * smooth(0.09, -0.03, nostril(a, y, z, p.noseWidth, -3.35 * p.noseLength)));
+  }
+  // Skin is never black in a crease. Between the lids the probes meet the solid head where there
+  // is really an eyeball, so they count for less there.
+  const eye = len(sqrt(x * x + 0.03) - EYE.x, y - EYE.y, z - EYE.z);
+  return clamp(1 - o, 0.18 + 0.3 * smooth(1.75, 1.45, eye), 1) * (1 - dark);
 }
 
 function gradient(x, y, z, p, out) {
@@ -138,12 +202,12 @@ const mesh = (pos, nor, ao, idx) => ({
   occlusion: new Float32Array(ao), indices: new Uint32Array(idx),
 });
 
-// Grid lines along one axis: step `cell` between a and b, twice that elsewhere.
-function gridLines(lo, hi, a, b, cell) {
+// Grid lines along one axis. Inside each [from, to, factor] the step is cell * factor, elsewhere 2 * cell.
+function gridLines(lo, hi, zones, cell) {
   const out = [lo];
   while (out[out.length - 1] < hi) {
-    const v = out[out.length - 1];
-    out.push(v + (v >= a && v < b ? cell : 2 * cell));
+    const v = out[out.length - 1], zone = zones.find(([a, b]) => v >= a && v < b);
+    out.push(v + cell * (zone ? zone[2] : 2));
   }
   return out;
 }
@@ -152,9 +216,9 @@ function gridLines(lo, hi, a, b, cell) {
 // vertex is moved onto the exact surface. The mesh is open at the bottom of the neck.
 export function buildHead(params = {}, cell = 0.12, skipEmpty = true) {
   const p = { ...DEFAULTS, ...params };
-  const xs = gridLines(BOUNDS.min[0], BOUNDS.max[0], -5, 5, cell);
-  const ys = gridLines(BOUNDS.min[1], BOUNDS.max[1], -9, 2.4, cell);
-  const zs = gridLines(BOUNDS.min[2], BOUNDS.max[2], 5, 12, cell);
+  const xs = gridLines(BOUNDS.min[0], BOUNDS.max[0], [[-8.8, -6, 1], [-4.9, 4.9, 0.7], [6, 8.8, 1]], cell);
+  const ys = gridLines(BOUNDS.min[1], BOUNDS.max[1], [[-7.7, -5.9, 0.5], [-0.8, 1.2, 0.5], [-9, 3, 1]], cell);
+  const zs = gridLines(BOUNDS.min[2], BOUNDS.max[2], [[-4.4, 0.2, 1], [6, 8.8, 0.7], [5, 12, 1]], cell);
   const nx = xs.length, ny = ys.length, nz = zs.length;
   const f = new Float32Array(nx * ny * nz);
   const at = (i, j, k) => i + nx * (j + ny * k);

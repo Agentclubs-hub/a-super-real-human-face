@@ -1,7 +1,27 @@
 // Checks that need no browser and no GPU. Run: node tools/test-head.mjs
+// The faces are independent, so they are shared out over a few processes. One part alone:
+// node tools/test-head.mjs 2/4
+import { spawn } from 'node:child_process';
+import { availableParallelism } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { DEFAULTS, EYE, sdf, buildHead, gazeDirections } from '../src/head.js';
 import { CAMERA, cameraBasis, viewProjection } from '../src/camera.js';
+
+if (!process.argv[2]) {
+  const parts = Math.max(1, Math.min(6, availableParallelism() - 2));
+  const codes = await Promise.all(Array.from({ length: parts }, (_, i) => new Promise((done) => {
+    spawn(process.execPath, [fileURLToPath(import.meta.url), `${i + 1}/${parts}`], { stdio: 'inherit' })
+      .on('error', () => done(1)).on('exit', (code) => done(code ?? 1));
+  })));
+  const bad = codes.filter((c) => c !== 0).length;
+  console.log(bad ? `FAIL ${bad} of ${parts} parts failed` : `ok  all ${parts} parts passed`);
+  process.exit(bad ? 1 : 0);
+}
+const [part, parts] = process.argv[2].split('/').map(Number);
+assert(part >= 1 && part <= parts, 'the part is written like 2/4');
+let turn = 0;
+const mine = () => turn++ % parts === part - 1;
 
 function checkMesh(name, params) {
   const { positions: P, normals: N, occlusion: O, indices: I } = buildHead(params);
@@ -35,18 +55,23 @@ function checkMesh(name, params) {
   console.log(`ok  ${name}: ${count} vertices, ${off} off the surface by over 0.2 mm, ${inward} of ${I.length / 3} triangles flipped`);
 }
 
-checkMesh('default face', {});
+if (mine()) checkMesh('default face', {});
 for (const key of Object.keys(DEFAULTS)) {
   const [lo, hi] = key === 'asymmetry' ? [0, 3] : [0.7, 1.3];
-  checkMesh(`${key} ${lo}`, { [key]: lo });
-  checkMesh(`${key} ${hi}`, { [key]: hi });
+  if (mine()) checkMesh(`${key} ${lo}`, { [key]: lo });
+  if (mine()) checkMesh(`${key} ${hi}`, { [key]: hi });
 }
 
 // Skipping empty blocks must not change the result.
-const fast = buildHead({}, 0.24), slow = buildHead({}, 0.24, false);
-assert.deepEqual(fast.indices, slow.indices);
-assert.deepEqual(fast.positions, slow.positions);
-console.log('ok  skipping empty space gives the same mesh as the full grid');
+if (mine()) {
+  const fast = buildHead({}, 0.24), slow = buildHead({}, 0.24, false);
+  assert.deepEqual(fast.indices, slow.indices);
+  assert.deepEqual(fast.positions, slow.positions);
+  console.log('ok  skipping empty space gives the same mesh as the full grid');
+}
+
+// The rest takes no time, so one part does it.
+if (part !== 1) process.exit(0);
 
 // The two lines of sight meet at the target.
 const target = [6, 4, 60];
