@@ -4,10 +4,12 @@ Status: the research of phase 0 is done; its decisions are proposals until the C
 0.6 is open. Phases 1 and 2 have a first prototype, see [CLAY_HEAD.md](CLAY_HEAD.md), whose shader and WebGPU calls pass
 offline checks but which has not been opened in a browser yet.
 
+**How we build it, step by step: [PLAN.md](PLAN.md).** It waits for the decisions of the Club.
+
 | Tasks | State |
 |---|---|
 | 0.1, 0.2, 0.3 | Done, except frame cost, which is not published: [nobody-notes.md](nobody-notes.md) |
-| 0.4, 0.5 | Proposed: raw WebGPU; distance field for the shape, template mesh for the drawing |
+| 0.4, 0.5 | Proposed: raw WebGPU with the renderer of "Nobody"; distance field for the shape, template mesh for the drawing |
 | 0.6 | **Open: the Club has to decide** |
 | 1.1, 1.3, 1.4 | First version passes offline WebGPU checks (`tools/run-page.mjs --no-gpu`), needs a browser test. No isolated passes yet |
 | 1.2, 1.5 | Not started. There is one render pass and no GPU timing |
@@ -29,11 +31,10 @@ before relying on it. Targets marked (T) are proposed goals, not measurements.
 
 ## Next steps, in order
 
-1. Open the current page in a browser with WebGPU and report what happens (1.1).
-2. Decide 0.6: formulas only, or measured from generated portraits.
-3. Build the template mesh and project it onto our distance field (2.3).
-4. Set up the fixed test views and the comparison tool (2.6, 8.2).
-5. Correct the head until the clay gate is passed. Eyes (4) can go on at the same time.
+1. Decide the approach, the person and 0.6 (see the end of [PLAN.md](PLAN.md)).
+2. Run our page and "Nobody" on a real graphics card and save the fixed test views (1.1, 8.2).
+3. Bring over the renderer (1.2), then the template mesh with our own person (2.3).
+4. Correct the head until the clay gate is passed (2.6). Eyes (4) can go on at the same time.
 
 ## Phase 0: Research and decisions
 
@@ -46,8 +47,8 @@ before relying on it. Targets marked (T) are proposed goals, not measurements.
 | 0.5 | Choose the head representation | Decision record |
 | 0.6 | Decide whether shape and skin may be measured from generated portraits (N) | Decision written here |
 
-**Proposal for 0.2.** The licence is MIT, so reuse is allowed. Write our own code by default.
-If we take a part, keep its copyright notice and name the author in the file.
+**Proposal for 0.2.** The licence is MIT, so reuse is allowed. Take over the engine, make the face
+ourselves; [PLAN.md](PLAN.md) lists which parts. Keep the copyright notices and name the author.
 
 **Proposal for 0.5.** Keep the distance field as the sculpture and fit a template mesh onto it.
 "Nobody" does the same, with 2,618 control vertices subdivided three times.
