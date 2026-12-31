@@ -6,6 +6,7 @@ import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { DEFAULTS, EYE, sdf, buildHead, gazeDirections } from '../src/head.js';
+import { buildHair } from '../src/hair.js';
 import { CAMERA, cameraBasis, viewProjection } from '../src/camera.js';
 
 if (!process.argv[2]) {
@@ -55,7 +56,27 @@ function checkMesh(name, params) {
   console.log(`ok  ${name}: ${count} vertices, ${off} off the surface by over 0.2 mm, ${inward} of ${I.length / 3} triangles flipped`);
 }
 
+// Hairs are valid, start at the skin and do not run deep into it. A lash root lies on the lid edge, so
+// it may be a little further from the skin than a brow root.
+function checkHair(name, params) {
+  const p = { ...DEFAULTS, ...params }, { positions: P, normals: N, occlusion: O, indices: I } = buildHair(params);
+  for (const a of [P, N, O]) assert(a.every(Number.isFinite), 'no invalid numbers in the hair');
+  assert(I.every((i) => i < P.length / 3), 'hair indices in range');
+  let root = 0, deep = 0;
+  for (let i = 0; i < P.length / 3; i++) {
+    const d = sdf(P[i * 3], P[i * 3 + 1], P[i * 3 + 2], p);
+    if (i % 18 < 3) root = Math.max(root, Math.abs(d)); // each hair has 6 rings of 3 vertices
+    deep = Math.max(deep, -d);
+  }
+  console.log(`${root < 0.3 && deep < 0.2 ? 'ok ' : 'BAD'} hair, ${name}: ${P.length / 54} hairs, roots within ${(root * 10).toFixed(1)} mm of the skin, at most ${(deep * 10).toFixed(1)} mm inside it`);
+  assert(root < 0.3 && deep < 0.2, 'hairs sit on the skin');
+}
+
 if (mine()) checkMesh('default face', {});
+if (mine()) {
+  checkHair('default face', {});
+  for (const key of Object.keys(DEFAULTS)) for (const v of key === 'asymmetry' ? [0, 3] : [0.7, 1.3]) checkHair(`${key} ${v}`, { [key]: v });
+}
 for (const key of Object.keys(DEFAULTS)) {
   const [lo, hi] = key === 'asymmetry' ? [0, 3] : [0.7, 1.3];
   if (mine()) checkMesh(`${key} ${lo}`, { [key]: lo });

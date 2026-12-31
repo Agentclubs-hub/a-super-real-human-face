@@ -3,13 +3,14 @@
 import { writeFileSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 import { buildHead, buildEyes, gazeDirections, EYE } from '../src/head.js';
+import { buildHair } from '../src/hair.js';
 
 const [out = 'clay.png', yaws = '0,40,90', zoom = '1', centre = '-1.5', ...rest] = process.argv.slice(2);
 const params = Object.fromEntries(rest.map((s) => [s.split('=')[0], Number(s.split('=')[1])]));
 const views = yaws.split(',').map(Number);
 const S = 2, W = 480 * S, H = 620 * S, dist = 95, full = W * views.length;
 const scale = H * 2.95 * Number(zoom); // about 19 degrees of vertical field of view at zoom 1
-const head = buildHead(params), eyes = buildEyes(), gaze = gazeDirections([0, 0, dist]);
+const head = buildHead(params), hair = buildHair(params), eyes = buildEyes(), gaze = gazeDirections([0, 0, dist]);
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const blend = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -37,7 +38,7 @@ function eyeColor(n, gaze, turn) {
 views.forEach((deg, vi) => {
   const a = (deg * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
   const depth = new Float32Array(W * H).fill(1e9);
-  const draw = (m, isEye) => {
+  const draw = (m, isEye, base = [0.62, 0.58, 0.54]) => {
     const n = m.positions.length / 3, s = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       const [x, y, z] = m.positions.subarray(i * 3, i * 3 + 3), d = dist - (z * ca + x * sa);
@@ -63,7 +64,7 @@ views.forEach((deg, vi) => {
         const N = norm(mix(m.normals, u, v, w));
         // The lights stay fixed to the camera
         const turn = (q) => [q[0] * ca - q[2] * sa, q[1], q[2] * ca + q[0] * sa];
-        let col = [0.62, 0.58, 0.54], glint = 0;
+        let col = base, glint = 0;
         if (isEye) [col, glint] = eyeColor(N, gaze[mix(m.positions, u, v, w)[0] < 0 ? 0 : 1], turn);
         const V = turn(N);
         const dot = (L) => Math.max(0, V[0] * L[0] + V[1] * L[1] + V[2] * L[2]);
@@ -75,6 +76,7 @@ views.forEach((deg, vi) => {
   };
   draw(head, false);
   draw(eyes, true);
+  draw(hair, false, [0.075, 0.052, 0.038]);
 });
 
 // Average S x S samples per pixel and write a PNG

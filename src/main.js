@@ -61,7 +61,7 @@ async function start() {
     depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
     multisample: { count: 4 },
   });
-  const [clay, eye] = await Promise.all([pipeline('fsClay'), pipeline('fsEye')]);
+  const [clay, eye, strand] = await Promise.all([pipeline('fsClay'), pipeline('fsEye'), pipeline('fsHair')]);
 
   const uniforms = device.createBuffer({ size: UNIFORM_FLOATS * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const bindGroup = device.createBindGroup({ layout: bindLayout, entries: [{ binding: 0, resource: { buffer: uniforms } }] });
@@ -81,16 +81,16 @@ async function start() {
     return { vertices, indices, count: mesh.indices.length };
   }
   const eyes = upload(buildEyes());
-  let head = null, busy = false, again = false;
+  let head = null, hair = null, busy = false, again = false;
   const worker = new Worker(new URL('./head-worker.js', import.meta.url), { type: 'module' });
   worker.onerror = (e) => say(`Building the head failed: ${e.message ?? 'the worker did not load'}`);
-  worker.onmessage = ({ data: { mesh, ms } }) => {
+  worker.onmessage = ({ data: { mesh, hair: hairMesh, ms } }) => {
     if (!running) return;
-    head?.vertices.destroy();
-    head?.indices.destroy();
+    for (const old of [head, hair]) { old?.vertices.destroy(); old?.indices.destroy(); }
     head = upload(mesh);
+    hair = upload(hairMesh);
     busy = false;
-    say(`${(head.count / 3).toLocaleString()} triangles, built in ${Math.round(ms)} ms`);
+    say(`${((head.count + hair.count) / 3).toLocaleString()} triangles, built in ${Math.round(ms)} ms`);
     if (again) { again = false; rebuild(); }
   };
   function rebuild() {
@@ -141,7 +141,7 @@ async function start() {
       depthStencilAttachment: { view: targets.depth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' },
     });
     pass.setBindGroup(0, bindGroup);
-    for (const [pipe, mesh] of head ? [[clay, head], [eye, eyes]] : []) {
+    for (const [pipe, mesh] of head ? [[clay, head], [eye, eyes], [strand, hair]] : []) {
       pass.setPipeline(pipe);
       pass.setVertexBuffer(0, mesh.vertices);
       pass.setIndexBuffer(mesh.indices, 'uint32');

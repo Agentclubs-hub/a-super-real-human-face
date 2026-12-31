@@ -9,6 +9,7 @@ import { deflateSync, crc32 } from 'node:zlib';
 import { join } from 'node:path';
 import { create, globals } from 'webgpu';
 import { buildHead } from '../src/head.js';
+import { buildHair } from '../src/hair.js';
 
 const noGpu = process.argv.includes('--no-gpu');
 const out = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'page-test';
@@ -53,8 +54,8 @@ Object.assign(globalThis, globals, {
   Worker: class {
     postMessage(params) {
       setTimeout(() => {
-        const t = performance.now(), mesh = buildHead(params);
-        this.onmessage({ data: { mesh, ms: performance.now() - t } });
+        const t = performance.now(), mesh = buildHead(params), hair = buildHair(params);
+        this.onmessage({ data: { mesh, hair, ms: performance.now() - t } });
       });
     }
   },

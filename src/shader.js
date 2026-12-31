@@ -45,6 +45,11 @@ fn fsClay(in : VertexOut) -> @location(0) vec4f {
 }
 
 @fragment
+fn fsHair(in : VertexOut) -> @location(0) vec4f {
+  return shade(vec3f(0.075, 0.052, 0.038), normalize(in.normal), in.ao);
+}
+
+@fragment
 fn fsEye(in : VertexOut) -> @location(0) vec4f {
   let n = normalize(in.normal);
   let gaze = select(u.gazeRight.xyz, u.gazeLeft.xyz, in.world.x < 0.0);

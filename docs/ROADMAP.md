@@ -13,8 +13,9 @@ offline checks but which has not been opened in a browser yet.
 | 0.6 | **Open: the Club has to decide** |
 | 1.1, 1.3, 1.4 | First version passes offline WebGPU checks (`tools/run-page.mjs --no-gpu`), needs a browser test. No isolated passes yet |
 | 1.2, 1.5 | Not started. There is one render pass and no GPU timing |
-| 2.1, 2.2, 2.4 | Second version, with new lips, nose, ears, lids and neck. The clay gate is not passed |
+| 2.1, 2.2, 2.4 | Third version, with new skull, profile, folds and mouth. Ten sizes lie within the normal range (`tools/measure-head.mjs`). The clay gate waits for viewers |
 | 4.1, 4.2 | Started: iris fibres, outer ring and lamp reflection. No refraction, veins or bulge in the outline |
+| 5.1 | First version: brows and lashes as single hairs. Still too even |
 | 7.3 | The eyes converge on the pointer; the head does not follow yet |
 | All others | Not started |
 

@@ -89,9 +89,41 @@ function ear(x, y, z) {
 
 const bell = (v, c, w) => exp(-(((v - c) / w) ** 2));
 // Height above the line where the lips meet; ax is 0 in the middle and 1 at the corner
-const aboveLips = (x, y, ax) => y + 6.72 + 0.07 * bell(x, 0, 0.5) - 0.05 * bell(x, 1.15, 0.6) + 0.06 * ax ** 4;
+const aboveLips = (x, y, ax) => y + 6.72 + 0.07 * bell(x, 0, 0.5) - 0.05 * bell(x, 1.15, 0.6) - 0.05 * ax ** 4;
 // Nostril: a short tube that leans inwards and back as it goes up
 const nostril = (x, y, z, nw, ty) => cap(x, y, z, 0.66 * nw, ty - 1.4, 8.05, 0.48 * nw, ty - 0.3, 8.4, 0.28, 0.2);
+
+// Lid opening in the plane of the face, seen from the eye: half width, height above and below
+const LID = { hw: 1.42, up: 0.41, lo: 0.52 };
+const arc = (h) => (LID.hw * LID.hw + h * h) / (2 * h); // radius of the circle through both corners
+
+// Point on the edge of a lid. t runs from the nose (-1) to the outer corner (1). Used for the lashes.
+export function lidEdge(t, upper, p = DEFAULTS) {
+  const h = (upper ? LID.up : LID.lo) * p.eyeOpen, r = arc(h), x = t * LID.hw;
+  const y = sqrt(r * r - x * x) - r + h;
+  return [x, upper ? y : -y];
+}
+
+// Soft dent or bump: 1 at the centre, fading out over the radii. For relief on the large masses.
+const spot = (x, y, z, cx, cy, cz, rx, ry, rz) => exp(-(((x - cx) / rx) ** 2) - ((y - cy) / ry) ** 2 - ((z - cz) / rz) ** 2);
+
+// A fold seen from the front, along a line through points [x, y]: a crease with a soft roll on its
+// outer side. Returns the change in distance, so a positive value is a dent.
+function fold(x, y, line, width, roll) {
+  let best = 1e9, side = 0, along = 0;
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1], dx = line[i][0] - ax, dy = line[i][1] - ay, l2 = dx * dx + dy * dy;
+    const t = clamp(((x - ax) * dx + (y - ay) * dy) / l2, 0, 1);
+    const ox = x - ax - dx * t, oy = y - ay - dy * t, q = sqrt(ox * ox + oy * oy);
+    if (q < best) { best = q; side = dx * oy < dy * ox ? -q : q; along = (i - 1 + t) / (line.length - 1); }
+  }
+  if (best > 6 * width) return 0;
+  const ends = smooth(0, 0.35, along) * smooth(1, 0.5, along);
+  // The dent lies on the line, the roll beside it
+  return ends * (exp(-((best / width) ** 2)) - roll * exp(-(((side - 1.9 * width) / (1.3 * width)) ** 2)));
+}
+const SMILE_LINE = [[1.8, -3.3], [2.45, -3.9], [2.95, -4.8], [3.3, -5.9], [3.45, -7.2]];
+const TEAR_LINE = [[1.75, -0.75], [2.2, -1.35], [2.9, -1.85], [3.9, -2.2]];
 
 export function sdf(px, y, z, p = DEFAULTS) {
   // Slight left/right difference, fading out towards the back of the head.
@@ -100,53 +132,81 @@ export function sdf(px, y, z, p = DEFAULTS) {
   const x = sqrt(sx * sx + 0.03);
   const w = p.faceWidth, j = p.jawWidth;
 
-  // Large masses
-  let d = ell(x, y, z, 0, 3.3, -1.3, 7.3, 8.3, 9.4);
-  d = su(d, ell(x, y, z, 0, 3.6, 1.6, 6.3, 5.6, 6.5), 2);
-  d = su(d, ell(x, y, z, 0, -3.0, 1.6, 5.95 * w, 6.4, 6.3), 2.5);
-  d = su(d, cap(x, y, z, 4.75 * j, -5.6, -0.4, 1.5 * j, -9.9, 5.6, 1.3, 1.25), 3);
-  d = su(d, ell(x, y, z, 0, -7.2, 3.6, 3.9 * j, 3.4, 4.3), 2.2);
-  d = su(d, ell(x, y, z, 0, -9.9, 6.3, 1.9 * j, 1.35 * p.chin, 1.55 * p.chin), 1.6);
-  d = su(d, ell(x, y, z, 3.6 * w, -5.2, 3.6, 2.2, 2.4, 2.9), 2.4);
-  d = su(d, ell(x, y, z, 4.3 * w, -2.5, 4.5, 1.7, 1.3 * p.cheek, 1.9 * p.cheek), 2.8);
-  d = su(d, cap(x, y, z, 0, -7, -3.2, 0, -19, -4.8, 4.5, 5.0), 2.2);
-  if (y < -1) {
-    d = su(d, cap(x, y, z, 4.9, -4.8, -3.0, 0.9, -18.4, 0.5, 0.6, 0.7), 1.6); // sternomastoid
-    d = su(d, cap(x, y, z, 1.3, -5.5, -6.3, 8.4, -20, -5.0, 1.2, 2.2), 2.6); // trapezius
-    d = su(d, ell(x, y, z, 0, -13.2, 0.45, 0.65, 1.1, 0.7), 1.4); // larynx
+  // Skull: braincase, a flatter forehead in front, and the back of the head
+  let d = ell(x, y, z, 0, 3.7, -2.0, 7.45, 7.55, 8.0);
+  d = su(d, ell(x, y, z, 0, 4.0, 2.1, 5.8, 5.3, 6.2), 2.2);
+  d = su(d, ell(x, y, z, 0, 2.2, -5.2, 5.6, 5.2, 5.3), 2.5);
+
+  // Face: midface, lower jaw from the angle to the chin, cheekbone with the arch to the ear
+  d = su(d, ell(x, y, z, 0, -2.4, 1.6, 6.0 * w, 6.2, 6.1), 2.4);
+  d = su(d, ell(x, y, z, 0, -6.6, 3.2, 4.3 * j, 3.7, 4.6), 2.2);
+  d = su(d, cap(x, y, z, 5.2 * j, -2.5, -0.6, 4.6 * j, -6.5, 0.1, 0.8, 0.6), 2.8);
+  d = su(d, cap(x, y, z, 4.6 * j, -6.5, 0.1, 1.5 * j, -10.0, 6.1, 0.7, 1.05), 2.8);
+  d = su(d, ell(x, y, z, 4.0 * j, -5.0, 1.4, 1.6, 2.8, 2.3), 2.6); // chewing muscle
+  d = su(d, ell(x, y, z, 0, -10.0, 6.75, 1.75 * j, 1.25 * p.chin, 1.45 * p.chin), 1.3);
+  d = su(d, cap(x, y, z, 4.0 * w, -2.15, 5.3, 6.2 * (0.7 + 0.3 * w), -1.4, 0.6, 0.85 * p.cheek, 0.35), 2.8);
+  d = su(d, ell(x, y, z, 3.4 * w, -4.4, 4.7, 2.1, 2.5, 2.4), 2.4);
+  d = su(d, ell(x, y, z, 4.7, 0.2, 4.0, 1.0, 1.6, 1.6), 2.6); // outer rim of the socket
+
+  // Neck. The back leans forwards from the shoulders up to the skull.
+  if (y < 1) {
+    d = su(d, cap(x, y, z, 0, -7, -2.5, 0, -19, -4.0, 4.5, 4.9), 2.2);
+    d = su(d, cap(x, y, z, 5.0, -4.4, -2.9, 0.9, -18.6, 0.9, 0.6, 0.7), 1.5); // sternomastoid
+    d = su(d, cap(x, y, z, 1.6, -4.0, -6.2, 7.6, -20.5, -5.6, 0.9, 2.3), 3.2); // trapezius
+    d = su(d, ell(x, y, z, 0, -13.4, 1.0, 0.6, 1.1, 0.7), 1.5); // larynx
   }
 
-  // Brow and eye socket
-  d = su(d, cap(x, y, z, 1.2, 1.55, 7.0, 4.7, 1.2, 3.4, 0.62 * p.brow, 0.15 * p.brow), 2.2);
-  d = ss(d, ell(x, y, z, 3.1, -0.1, 8.0, 1.9, 1.15, 1.6), 1.3);
+  // Brow ridge and eye socket
+  d = su(d, cap(x, y, z, 1.3, 1.75, 7.35, 4.6, 1.6, 4.8, 0.55 * p.brow, 0.3 * p.brow), 2.4);
+  d = su(d, ell(x, y, z, 0, 2.1, 7.0, 1.5, 0.9, 1.0 + 0.45 * p.brow), 1.4); // between the brows
+  d = ss(d, ell(x, y, z, 2.85, -0.1, 8.5, 1.7, 1.15, 1.7), 1.4);
 
-  // Nose: bridge, ball, wings with a crease behind them, nostrils
-  const nw = p.noseWidth, ty = -3.35 * p.noseLength;
-  d = su(d, cap(x, y, z, 0, 0.9, 7.0, 0, ty, 8.75, 0.62, 0.72), 1.7);
-  d = su(d, ell(x, y, z, 0, ty - 0.1, 9.15, 0.82 * nw, 0.72, 0.85), 0.9);
-  d = su(d, ell(x, y, z, 1.08 * nw, ty - 0.5, 8.1, 0.55, 0.62, 0.95), 0.65);
-  d = su(d, cap(x, y, z, 0, ty - 0.75, 9.1, 0, ty - 1.05, 7.9, 0.24, 0.3), 0.35); // wall between the nostrils
+  if (z > 0) {
+    const f = smooth(0, 2, z);
+    d += f * 0.1 * spot(x, y, z, 6.4, 2.8, 3.0, 2, 2.6, 2.8); // temple
+    d += f * 0.12 * spot(x, y, z, 5.0 * w, -5.3, 4.2, 1.6, 1.7, 2.4); // below the cheekbone
+    d -= f * 0.08 * spot(x, y, z, 2.4, 5.0, 7.0, 2.2, 1.6, 3); // forehead bosses
+  }
+
+  // Nose: bridge with flat sides, tip, wings with a crease behind them, nostrils
+  const nw = p.noseWidth, ty = -3.45 * p.noseLength;
+  d = su(d, cap(x, y, z, 0, 0.2, 7.3, 0, ty + 0.45, 9.45, 0.48, 0.62), 1.4);
+  d = su(d, cap(x, y, z, 0.5 * nw, -0.6, 7.1, 0.9 * nw, ty + 0.1, 8.2, 0.4, 0.58), 1.3); // side wall
+  d = su(d, ell(x, y, z, 0.25 * nw, ty + 0.05, 9.45, 0.72 * nw, 0.7, 0.75), 1.1);
+  d = su(d, ell(x, y, z, 1.18 * nw, ty - 0.45, 8.55, 0.5, 0.6, 0.95), 0.8);
+  d = su(d, cap(x, y, z, 0, ty - 0.45, 9.55, 0, ty - 1.05, 8.2, 0.32, 0.4), 0.55); // wall between the nostrils
   if (z > 5) {
-    d = ss(d, nostril(x, y, z, nw, ty), 0.2);
-    const wy = (y - ty + 0.4) / 0.6, wx = (x - (1.72 - 0.3 * wy * wy) * nw) / 0.24;
-    d += 0.06 * exp(-wx * wx - wy * wy); // crease behind the wing
+    d = ss(d, nostril(x, y, z, nw, ty), 0.22);
+    const wy = (y - ty + 0.35) / 0.62, wx = (x - (1.78 - 0.32 * wy * wy) * nw) / 0.2;
+    d += 0.09 * exp(-wx * wx - wy * wy); // crease behind the wing
   }
 
   // Mouth: a soft muzzle, then the lips as a relief on it. t runs from the parting line (0) to the
   // edge of the red (1), so size, outline and fullness are separate numbers.
-  d = su(d, ell(x, y, z, 0, -6.4, 6.0, 2.75, 2.1, 2.1), 1.7);
-  if (z > 4 && y > -10 && y < -4) {
-    const front = smooth(4, 6, z), l = p.lips, ax = min(x / 2.6, 1), taper = 1 - ax * ax, wide = sqrt(taper + 0.02) - 0.14;
-    const g = bell, v = aboveLips(x, y, ax);
-    const hu = 0.12 + l * (0.56 * wide + 0.1 * g(x, 0.55, 0.32) - 0.05 * g(x, 0, 0.25));
-    const hl = 0.12 + l * (0.94 * wide - 0.12 * g(x, 0, 0.6));
-    const t = v > 0 ? v / hu : -v / hl, full = smooth(0, 0.6, taper);
-    const roll = smooth(0, 0.55, t) * (1 - smooth(0.4, 1.3, t));
-    d -= front * full * l * roll * (v > 0 ? 0.24 : 0.34);
-    d += front * 0.09 * g(v, 0, 0.15) * smooth(0, 0.35, taper); // parting line
-    d += front * 0.1 * g(x, 2.72, 0.32) * g(y, -6.8, 0.36); // corner
-    d += front * 0.1 * g(x, 0, 0.32) * smooth(ty - 1.1, ty - 1.6, y) * smooth(-6.25, -5.8, y); // groove above
-    d += front * 0.2 * g(y, -8.3, 0.5) * g(x, 0, 1.8); // hollow below
+  d = su(d, ell(x, y, z, 0, -6.5, 6.0, 2.8, 2.3, 2.25), 1.9);
+  if (z > 4 && y > -10.5 && y < 0) {
+    const front = smooth(4, 6, z), g = bell;
+    if (y > -10 && y < -4) {
+      const l = p.lips, ax = min(x / 2.6, 1), taper = 1 - ax * ax, wide = sqrt(taper + 0.02) - 0.14;
+      const v = aboveLips(x, y, ax);
+      const hu = 0.1 + l * (0.52 * wide + 0.08 * g(x, 0.5, 0.32) - 0.06 * g(x, 0, 0.22));
+      const hl = 0.1 + l * (0.92 * wide - 0.08 * g(x, 0, 0.6));
+      const t = v > 0 ? v / hu : -v / hl, full = smooth(0, 0.75, taper);
+      // The lips turn in at the parting line and run out flat at the edge of the red. Both have the
+      // same height at t = 0 (0.664 * 0.24 = 0.398 * 0.4), so there is no step between them.
+      const roll = v > 0 ? smooth(-1.1, 0.7, t) * (1 - smooth(0.45, 1.6, t)) : smooth(-0.342, 0.45, t) * (1 - smooth(0.35, 1.4, t));
+      d -= front * full * l * roll * (v > 0 ? 0.24 : 0.4);
+      d -= front * full * 0.035 * g(t, v > 0 ? 1.08 : 1.02, 0.13); // pale rim around the red
+      d += front * 0.09 * g(v, 0, 0.12) * smooth(0, 0.3, taper); // parting line
+      d += front * 0.12 * g(x, 2.72, 0.32) * g(y, -6.7, 0.32); // corner
+      d -= front * 0.1 * g(x, 3.2, 0.45) * g(y, -6.9, 0.7); // muscle knot beside the corner
+      const lip = smooth(ty - 1.0, ty - 1.5, y) * smooth(-6.3, -5.9, y);
+      d += front * lip * (0.1 * g(x, 0, 0.26) - 0.06 * g(x, 0.5, 0.2)); // groove above, with its two ridges
+      d += front * 0.3 * g(y, -8.55, 0.5) * g(x, 0, 1.9); // hollow below
+      d += front * 0.04 * g(x, 0, 0.3) * g(y, -10, 0.7); // faint chin cleft
+    }
+    d += front * 0.06 * fold(x, y, SMILE_LINE, 0.3, 1.3);
+    d += front * 0.05 * fold(x, y, TEAR_LINE, 0.3, -0.4);
   }
 
   // Eyelids: a dome over the eyeball with an almond-shaped opening. The eyeball is a separate
@@ -154,14 +214,16 @@ export function sdf(px, y, z, p = DEFAULTS) {
   const ex = x - EYE.x, ey = y - EYE.y, ez = z - EYE.z, er = len(ex, ey, ez);
   if (er < 4) {
     // Opening = overlap of two circles, extruded forwards. Outer corner slightly higher.
-    const ly = ey - 0.07 * ex, hw = 1.34, up = 0.47 * p.eyeOpen, lo = 0.42 * p.eyeOpen;
-    const ru = (hw * hw + up * up) / (2 * up), rl = (hw * hw + lo * lo) / (2 * lo);
-    d = su(d, max(er - EYE.r - 0.2, -(ez + 0.2)), 0.5);
-    const c = (ly - 0.88 + 0.17 * ex * ex) / 0.22; // fold of the upper lid
-    d += 0.1 * Math.exp(-c * c) * clamp(1.9 - abs(ex), 0, 1) * clamp(ez, 0, 1);
+    const ly = ey - 0.07 * ex, up = LID.up * p.eyeOpen, lo = LID.lo * p.eyeOpen, ru = arc(up), rl = arc(lo);
+    d = su(d, max(er - EYE.r - 0.17, -(ez + 0.2)), 0.45);
+    const c = (ly - 0.8 + 0.16 * ex * ex) / 0.13, on = clamp(1.9 - abs(ex), 0, 1) * clamp(ez, 0, 1);
+    d += 0.13 * exp(-c * c) * on; // fold of the upper lid
+    d -= 0.16 * bell(ly - 0.05 * ex, 1.2 - 0.1 * ex * ex, 0.33) * bell(ex, 0.5, 1.5) * clamp(ez + 0.5, 0, 1); // skin resting on it
+    const under = (ly + 0.92 - 0.14 * ex * ex) / 0.16;
+    d += 0.035 * exp(-under * under) * on; // fold of the lower lid
     const open = max(len(ex, ly - up + ru, 0) - ru, len(ex, ly + lo - rl, 0) - rl, 0.38 - ez); // the floor at 0.38 closes the corners beside the ball
-    d = ss(d, open, 0.14);
-    d = su(d, ell(ex, ly, ez, -1.24, -0.03, 0.42, 0.2, 0.14, 0.17), 0.1); // pink corner
+    d = ss(d, open, 0.12);
+    d = su(d, ell(ex, ly, ez, -1.3, -0.03, 0.42, 0.2, 0.14, 0.17), 0.1); // pink corner
   }
 
   if (x > 4) d = su(d, ear(x, y, z), 0.45);
